@@ -169,9 +169,11 @@ def test_smoke_test_payload_and_cli(monkeypatch, capsys):
     assert payload["env"]["LANDMARK_FILE"] == "DOES_NOT_EXIST.blend"
     assert payload["env"]["JOB_ID"] == "smoke_001_crash"
 
-    # Placeholder username rejected
+    # Placeholder or email username rejected
     with pytest.raises(ValueError, match="Container image not configured"):
         st.resolve_image(st.parse_args([]), env_map={"GITHUB_USERNAME": "your-github-username"})
+    with pytest.raises(ValueError, match="GITHUB_USERNAME must be your GitHub handle"):
+        st.resolve_image(st.parse_args([]), env_map={"GITHUB_USERNAME": "user@example.com"})
 
     # Dry-run redacts secrets
     for k, v in env.items():
@@ -353,6 +355,7 @@ def test_verify_phase2_env_and_r2_signing():
     from scripts import verify_phase2 as vp2
 
     assert len(vp2.validate_env({})) == len(vp2.REQUIRED_ENV_VARS)
+    assert any("GITHUB_USERNAME" in e for e in vp2.validate_env({"GITHUB_USERNAME": "user@example.com"}))
 
     valid_env = {
         "GITHUB_USERNAME": "myuser",
@@ -371,3 +374,17 @@ def test_verify_phase2_env_and_r2_signing():
     assert headers["x-amz-date"] == "20261212T130000Z"
     assert "Credential=ak_123/20261212/auto/s3/aws4_request" in headers["Authorization"]
     assert "SignedHeaders=host;x-amz-content-sha256;x-amz-date" in headers["Authorization"]
+
+    # Least-privilege key (pods:read/write ok, registries 403) passes check_runpod
+    from unittest.mock import patch
+    r_pods = MagicMock(status_code=200)
+    r_reg_forbidden = MagicMock(status_code=403)
+    with patch("scripts.verify_phase2.requests.get", side_effect=[r_pods, r_reg_forbidden]):
+        assert vp2.check_runpod(valid_env) == []
+
+    # Key with registries read catches wrong RUNPOD_REGISTRY_AUTH_ID
+    r_reg_ok = MagicMock(status_code=200)
+    r_reg_ok.json.return_value = {"registries": [{"id": "reg_other"}]}
+    with patch("scripts.verify_phase2.requests.get", side_effect=[r_pods, r_reg_ok]):
+        errs = vp2.check_runpod(valid_env)
+        assert len(errs) == 1 and "reg_123" in errs[0]

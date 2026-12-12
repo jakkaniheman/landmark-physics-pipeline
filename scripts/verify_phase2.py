@@ -94,6 +94,10 @@ def validate_env(env_map=None) -> list[str]:
         if not val or "REPLACE_ME" in val or "YOUR_" in val or "your-github-username" in val:
             errors.append(f"Missing or placeholder value for {key}")
 
+    gh_user = env_map.get("GITHUB_USERNAME", "").strip()
+    if gh_user and ("@" in gh_user or "/" in gh_user or " " in gh_user):
+        errors.append(f"GITHUB_USERNAME must be your GitHub handle (not an email/URL), got '{gh_user}'")
+
     endpoint = env_map.get("R2_ENDPOINT", "").strip()
     if endpoint and not (endpoint.startswith("https://") and "r2.cloudflarestorage.com" in endpoint):
         errors.append(f"R2_ENDPOINT should be https://<ACCOUNT_ID>.r2.cloudflarestorage.com, got '{endpoint}'")
@@ -118,26 +122,27 @@ def check_r2_buckets(env_map=None) -> list[str]:
 
 
 def check_runpod(env_map=None) -> list[str]:
-    """Verify RunPod API key and confirm RUNPOD_REGISTRY_AUTH_ID exists."""
+    """Verify RunPod API key against /v2/pods and optionally check /v2/registries."""
     if env_map is None:
         env_map = os.environ
     errors: list[str] = []
     api_key = env_map["RUNPOD_API_KEY"].strip()
     reg_id = env_map["RUNPOD_REGISTRY_AUTH_ID"].strip()
+    headers = {"Authorization": f"Bearer {api_key}"}
 
-    resp = requests.get(
-        "https://api.runpod.io/v2/registries",
-        headers={"Authorization": f"Bearer {api_key}"},
-        timeout=15,
-    )
-    if resp.status_code != 200:
-        return [f"RunPod /v2/registries failed: HTTP {resp.status_code} ({resp.text})"]
+    pods_resp = requests.get("https://api.runpod.io/v2/pods", headers=headers, timeout=15)
+    if pods_resp.status_code != 200:
+        return [f"RunPod /v2/pods failed: HTTP {pods_resp.status_code} ({pods_resp.text})"]
 
-    data = resp.json()
-    registries = data.get("registries", data if isinstance(data, list) else [])
-    reg_ids = {r.get("id") for r in registries if isinstance(r, dict)}
-    if reg_id not in reg_ids:
-        errors.append(f"RUNPOD_REGISTRY_AUTH_ID '{reg_id}' not found in RunPod registries: {sorted(reg_ids)}")
+    reg_resp = requests.get("https://api.runpod.io/v2/registries", headers=headers, timeout=15)
+    if reg_resp.status_code == 200:
+        data = reg_resp.json()
+        registries = data.get("registries", data if isinstance(data, list) else [])
+        reg_ids = {r.get("id") for r in registries if isinstance(r, dict)}
+        if reg_id not in reg_ids:
+            errors.append(f"RUNPOD_REGISTRY_AUTH_ID '{reg_id}' not found in RunPod registries: {sorted(reg_ids)}")
+    elif reg_resp.status_code not in (401, 403):
+        errors.append(f"RunPod /v2/registries unexpected HTTP {reg_resp.status_code}")
     return errors
 
 

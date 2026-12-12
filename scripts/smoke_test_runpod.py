@@ -22,6 +22,10 @@ def resolve_image(args, env_map=None) -> str:
     image = args.image or env_map.get("GHCR_IMAGE", "").strip()
     if not image:
         owner = env_map.get("GITHUB_USERNAME", "").strip().lower()
+        if "@" in owner or "/" in owner or " " in owner:
+            raise ValueError(
+                f"GITHUB_USERNAME must be your GitHub handle (not an email/URL), got '{owner}'"
+            )
         if owner:
             image = f"ghcr.io/{owner}/blender-cloud-worker:latest"
     if not image or "YOUR_GITHUB_USERNAME" in image or "your-github-username" in image:
