@@ -136,13 +136,13 @@ def configure_physics(domain, mat_name, res_div, f_start, f_end, cache_dir=None)
 
     if mat_name == "MAT_CHOCOLATE":
         _set_fluid_bool(ds, "use_viscosity", True)
-        ds.viscosity_value = 3.0
+        ds.viscosity_value = 0.0012
         _set_fluid_bool(ds, "use_foam_particles", False)
         _set_fluid_bool(ds, "use_spray_particles", False)
         _set_fluid_bool(ds, "use_bubble_particles", False)
     elif mat_name == "MAT_MUD":
         _set_fluid_bool(ds, "use_viscosity", True)
-        ds.viscosity_value = 5.5
+        ds.viscosity_value = 0.004
         _set_fluid_bool(ds, "use_foam_particles", False)
         _set_fluid_bool(ds, "use_spray_particles", False)
         _set_fluid_bool(ds, "use_bubble_particles", False)

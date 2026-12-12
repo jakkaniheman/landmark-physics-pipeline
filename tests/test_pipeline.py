@@ -112,7 +112,7 @@ def test_yaml_workflows_and_n8n_compose():
 
 
 def test_precheck_licenses_skips_gitkeep_and_catches_violations(tmp_path):
-    from scripts.precheck_licenses import validate_assets
+    from scripts.precheck_licenses import format_attributions, validate_assets
 
     # Mirror empty repo folders with .gitkeep
     for sub in ("assets/landmarks", "assets/hdris", "assets/audio_cc0", "licenses"):
@@ -124,21 +124,26 @@ def test_precheck_licenses_skips_gitkeep_and_catches_violations(tmp_path):
     )
     assert validate_assets(tmp_path) == []
 
-    # Add valid CC0 landmark
+    # Add valid CC0 landmark and CC-BY-4.0 landmark with author
     (tmp_path / "assets" / "landmarks" / "colosseum_cc0.blend").write_text("x", encoding="utf-8")
+    (tmp_path / "assets" / "landmarks" / "taj_mahal_ccby.blend").write_text("x", encoding="utf-8")
     (tmp_path / "licenses" / "asset_audit_log.csv").write_text(
         "filename,asset_type,source_platform,source_url,license,author,date_added\n"
-        "colosseum_cc0.blend,landmark,Sketchfab,https://sketchfab.com/models/123,CC0,Alice,2026-12-12\n",
+        "colosseum_cc0.blend,landmark,Sketchfab,https://sketchfab.com/models/123,CC0,Alice,2026-12-12\n"
+        "taj_mahal_ccby.blend,landmark,Sketchfab,https://sketchfab.com/models/456,CC-BY-4.0,NeyoZ,2026-12-12\n",
         encoding="utf-8",
     )
     assert validate_assets(tmp_path) == []
+    credits = format_attributions(tmp_path)
+    assert len(credits) == 1 and "NeyoZ" in credits[0]
 
-    # Add hyphenated blacklist asset & invalid license & EXAMPLE URL
+    # CC-BY without author fails; NC license & blacklist fail
     (tmp_path / "assets" / "landmarks" / "Sydney-Opera-House.blend").write_text("x", encoding="utf-8")
     (tmp_path / "assets" / "audio_cc0" / "bad_sfx.wav").write_text("x", encoding="utf-8")
     (tmp_path / "licenses" / "asset_audit_log.csv").write_text(
         "filename,asset_type,source_platform,source_url,license,author,date_added\n"
         "colosseum_cc0.blend,landmark,Sketchfab,https://sketchfab.com/models/EXAMPLE,CC0,Alice,2026-12-12\n"
+        "taj_mahal_ccby.blend,landmark,Sketchfab,https://sketchfab.com/models/456,CC-BY-4.0,,2026-12-12\n"
         "Sydney-Opera-House.blend,landmark,Sketchfab,https://sketchfab.com/models/2,CC0,Bob,2026-12-12\n"
         "bad_sfx.wav,audio,Freesound,https://freesound.org/s/3,CC-BY-NC,Carol,2026-12-12\n",
         encoding="utf-8",
@@ -146,6 +151,7 @@ def test_precheck_licenses_skips_gitkeep_and_catches_violations(tmp_path):
     errs = validate_assets(tmp_path)
     assert any("BLACKLIST HIT" in e for e in errs)
     assert any("INVALID LICENSE" in e for e in errs)
+    assert any("MISSING AUTHOR" in e for e in errs)
     assert any("PLACEHOLDER SOURCE URL" in e for e in errs)
 
 
@@ -229,7 +235,7 @@ def test_render_job_blender5_and_modular_bake(monkeypatch, tmp_path):
     cache_dir = str(tmp_path / "cache")
     rj.configure_physics(domain, "MAT_CHOCOLATE", 64, 1, 50, cache_dir=cache_dir)
     assert ds.cache_type == "MODULAR"
-    assert ds.viscosity_value == 3.0
+    assert ds.viscosity_value == 0.0012
     bpy.ops.fluid.bake_data.assert_called_once()
     bpy.ops.fluid.bake_mesh.assert_called_once()
     bpy.ops.fluid.bake_particles.assert_not_called()

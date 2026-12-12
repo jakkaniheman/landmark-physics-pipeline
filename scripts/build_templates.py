@@ -31,8 +31,8 @@ def _new_material(name: str, fake_user: bool = True):
 
 
 def _setup_cameras_and_ground(scene):
-    """Create GROUND_FLOOR at Z=0, CAM_TARGET at (0,0,4.5), CAM_VERTICAL, and CAM_HORIZONTAL."""
-    bpy.ops.mesh.primitive_plane_add(size=40.0, location=(0.0, 0.0, 0.0))
+    """Create GROUND_FLOOR at Z=0, CAM_TARGET at (0,0,5.2), CAM_VERTICAL, and CAM_HORIZONTAL."""
+    bpy.ops.mesh.primitive_plane_add(size=400.0, location=(0.0, 0.0, 0.0))
     floor = bpy.context.active_object
     floor.name = "GROUND_FLOOR"
     mat_floor, bsdf_floor = _new_material("MAT_GROUND", fake_user=False)
@@ -40,13 +40,13 @@ def _setup_cameras_and_ground(scene):
     bsdf_floor.inputs["Roughness"].default_value = 0.55
     floor.data.materials.append(mat_floor)
 
-    bpy.ops.object.empty_add(type="PLAIN_AXES", location=(0.0, 0.0, 4.5))
+    bpy.ops.object.empty_add(type="PLAIN_AXES", location=(0.0, 0.0, 5.2))
     target = bpy.context.active_object
     target.name = "CAM_TARGET"
 
     cameras = [
-        ("CAM_VERTICAL", (0.0, -21.0, 7.5), 50.0),
-        ("CAM_HORIZONTAL", (0.0, -19.0, 7.0), 40.0),
+        ("CAM_VERTICAL", (0.0, -39.0, 9.5), 34.0),
+        ("CAM_HORIZONTAL", (0.0, -30.0, 8.5), 32.0),
     ]
     for cam_name, loc, lens in cameras:
         bpy.ops.object.camera_add(location=loc)
@@ -108,10 +108,11 @@ def build_master_fluid(output_path: pathlib.Path):
     floor_eff.fluid_type = "EFFECTOR"
     floor_eff.effector_settings.effector_type = "COLLISION"
 
-    # 12m x 12m x 12m domain centered at Z=6m so base sits at Z=0
-    bpy.ops.mesh.primitive_cube_add(size=12.0, location=(0.0, 0.0, 6.0))
+    # 24m x 24m x 15m domain centered at Z=7.5m; open side borders prevent invisible wall splashes
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, 7.5))
     domain = bpy.context.active_object
     domain.name = "FLUID_DOMAIN"
+    domain.scale = (24.0, 24.0, 15.0)
     bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
     bpy.ops.object.shade_smooth()
 
@@ -126,12 +127,18 @@ def build_master_fluid(output_path: pathlib.Path):
     ds.cache_frame_start = 1
     ds.cache_frame_end = 450
     ds.use_mesh = True
+    ds.use_collision_border_front = False
+    ds.use_collision_border_back = False
+    ds.use_collision_border_left = False
+    ds.use_collision_border_right = False
+    ds.use_collision_border_top = False
+    ds.use_collision_border_bottom = True
 
     mat_default = _create_fluid_materials()
     domain.data.materials.append(mat_default)
 
-    # Inflow emitter sphere at Z=11m (hidden from render so only liquid stream is visible)
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.85, location=(0.0, 0.0, 11.0))
+    # Inflow emitter sphere at Z=12.6m with downward initial velocity for immediate pour
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.9, location=(0.0, 0.0, 12.6))
     inflow = bpy.context.active_object
     inflow.name = "FLUID_INFLOW"
     inflow.hide_render = True
@@ -141,6 +148,8 @@ def build_master_fluid(output_path: pathlib.Path):
     fs.flow_type = "LIQUID"
     fs.flow_behavior = "INFLOW"
     fs.use_inflow = True
+    fs.use_initial_velocity = True
+    fs.velocity_coord = (0.0, 0.0, -4.0)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(output_path))
