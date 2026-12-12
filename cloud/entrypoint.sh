@@ -80,6 +80,7 @@ access_key_id = ${R2_ACCESS_KEY_ID}
 secret_access_key = ${R2_SECRET_ACCESS_KEY}
 endpoint = ${R2_ENDPOINT}
 acl = private
+no_check_bucket = true
 EOF
 
   LANDMARK_LOCAL="/workspace/assets/$(basename "${LANDMARK_FILE}")"
