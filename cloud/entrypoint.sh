@@ -3,6 +3,8 @@ set -euo pipefail
 
 mkdir -p /workspace/assets /workspace/out /workspace/cache_fluid
 touch /workspace/job.log
+cp /usr/bin/rclone /tmp/rclone && chmod +x /tmp/rclone
+RCLONE_BIN="/tmp/rclone"
 
 JOB_ID="${JOB_ID:-job_$(date -u +%Y%m%dT%H%M%SZ)}"
 MATERIAL_PRESET="${MATERIAL_PRESET:-MAT_CHOCOLATE}"
@@ -91,9 +93,9 @@ EOF
   echo "[START] Job=${JOB_ID} Landmark=${LANDMARK_FILE} Template=${TEMPLATE_FILE} Material=${MATERIAL_PRESET}"
 
   # 1. Pull only the tiny assets needed (~100-200 MB, $0 egress)
-  rclone copyto "r2:landmark-assets/landmarks/${LANDMARK_FILE}" "${LANDMARK_LOCAL}"
-  rclone copyto "r2:landmark-assets/templates/${TEMPLATE_FILE}" "${TEMPLATE_LOCAL}"
-  rclone copyto "r2:landmark-assets/hdris/${HDRI_FILE}" "${HDRI_LOCAL}"
+  "${RCLONE_BIN}" copyto "r2:landmark-assets/landmarks/${LANDMARK_FILE}" "${LANDMARK_LOCAL}"
+  "${RCLONE_BIN}" copyto "r2:landmark-assets/templates/${TEMPLATE_FILE}" "${TEMPLATE_LOCAL}"
+  "${RCLONE_BIN}" copyto "r2:landmark-assets/hdris/${HDRI_FILE}" "${HDRI_LOCAL}"
 
   for f in "${LANDMARK_LOCAL}" "${TEMPLATE_LOCAL}" "${HDRI_LOCAL}"; do
     if [[ ! -s "${f}" ]]; then
