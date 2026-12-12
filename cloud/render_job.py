@@ -111,6 +111,14 @@ def _get_fluid_domain_modifier(domain):
     return None
 
 
+def _set_fluid_bool(ds, attr: str, target: bool) -> None:
+    """Set a FluidDomainSettings boolean safely (guards Blender's toggle-on-set particle flags)."""
+    if bool(getattr(ds, attr, False)) != bool(target):
+        setattr(ds, attr, bool(target))
+    if bool(getattr(ds, attr, False)) != bool(target):
+        setattr(ds, attr, bool(target))
+
+
 def configure_physics(domain, mat_name, res_div, f_start, f_end, cache_dir=None):
     """Configure fluid viscosity, material, modular cache, and bake simulation."""
     mod = _get_fluid_domain_modifier(domain)
@@ -124,22 +132,24 @@ def configure_physics(domain, mat_name, res_div, f_start, f_end, cache_dir=None)
     os.makedirs(ds.cache_directory, exist_ok=True)
     ds.cache_frame_start = f_start
     ds.cache_frame_end = f_end
-    ds.use_mesh = True
+    _set_fluid_bool(ds, "use_mesh", True)
 
     if mat_name == "MAT_CHOCOLATE":
-        ds.use_viscosity = True
+        _set_fluid_bool(ds, "use_viscosity", True)
         ds.viscosity_value = 3.0
-        ds.use_foam_particles = False
-        ds.use_spray_particles = False
+        _set_fluid_bool(ds, "use_foam_particles", False)
+        _set_fluid_bool(ds, "use_spray_particles", False)
+        _set_fluid_bool(ds, "use_bubble_particles", False)
     elif mat_name == "MAT_MUD":
-        ds.use_viscosity = True
+        _set_fluid_bool(ds, "use_viscosity", True)
         ds.viscosity_value = 5.5
-        ds.use_foam_particles = False
-        ds.use_spray_particles = False
+        _set_fluid_bool(ds, "use_foam_particles", False)
+        _set_fluid_bool(ds, "use_spray_particles", False)
+        _set_fluid_bool(ds, "use_bubble_particles", False)
     elif mat_name == "MAT_WATER":
-        ds.use_viscosity = False
-        ds.use_foam_particles = True
-        ds.use_spray_particles = True
+        _set_fluid_bool(ds, "use_viscosity", False)
+        _set_fluid_bool(ds, "use_foam_particles", True)
+        _set_fluid_bool(ds, "use_spray_particles", True)
     else:
         print(f"[PHYSICS] Using template defaults for custom material '{mat_name}'", flush=True)
 
@@ -186,6 +196,25 @@ def configure_video_output(scene, output_path):
     scene.render.ffmpeg.constant_rate_factor = "HIGH"
 
 
+def ensure_rigid_body_collider(scene):
+    """Ensure COLLIDER_PROXY participates as a passive MESH rigid body in ball/domino renders."""
+    collider = bpy.data.objects.get("COLLIDER_PROXY") or bpy.data.objects.get("HERO_LANDMARK")
+    if not collider:
+        return
+    if not getattr(scene, "rigidbody_world", None):
+        bpy.ops.rigidbody.world_add()
+    if getattr(collider, "rigid_body", None) is None:
+        with bpy.context.temp_override(active_object=collider, object=collider, selected_objects=[collider]):
+            bpy.ops.rigidbody.object_add(type="PASSIVE")
+        collider.rigid_body.collision_shape = "MESH"
+        collider.rigid_body.mesh_source = "FINAL"
+        collider.rigid_body.restitution = 0.45
+        collider.rigid_body.friction = 0.5
+    rb_world = getattr(scene, "rigidbody_world", None)
+    if rb_world and rb_world.collection and collider.name not in rb_world.collection.objects:
+        rb_world.collection.objects.link(collider)
+
+
 def main(argv=None):
     args = parse_args(argv)
     scene = bpy.context.scene
@@ -200,6 +229,7 @@ def main(argv=None):
     if domain:
         configure_physics(domain, args.material, args.res_div, args.frame_start, args.frame_end, args.cache_dir)
     else:
+        ensure_rigid_body_collider(scene)
         rb_world = getattr(scene, "rigidbody_world", None)
         if rb_world and rb_world.point_cache:
             rb_world.point_cache.frame_start = args.frame_start

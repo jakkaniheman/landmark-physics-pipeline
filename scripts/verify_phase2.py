@@ -30,8 +30,19 @@ def _hmac_sha256(key: bytes, msg: str) -> bytes:
     return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).digest()
 
 
-def sign_r2_get(endpoint: str, bucket: str, access_key: str, secret_key: str, now: datetime.datetime | None = None):
-    """Build URL and AWS SigV4 headers for a Cloudflare R2 ListObjectsV2 GET request."""
+def sign_r2_request(
+    method: str,
+    endpoint: str,
+    bucket: str,
+    key: str = "",
+    query: str = "",
+    payload_hash: str = EMPTY_SHA256,
+    access_key: str = "",
+    secret_key: str = "",
+    content_type: str | None = None,
+    now: datetime.datetime | None = None,
+):
+    """Build URL and AWS SigV4 headers for Cloudflare R2 S3-compatible requests."""
     if now is None:
         now = datetime.datetime.now(datetime.timezone.utc)
     amz_date = now.strftime("%Y%m%dT%H%M%SZ")
@@ -39,21 +50,27 @@ def sign_r2_get(endpoint: str, bucket: str, access_key: str, secret_key: str, no
 
     parsed = urlparse(endpoint.rstrip("/"))
     host = parsed.netloc
-    canonical_uri = f"/{bucket}"
-    canonical_query = "list-type=2&max-keys=1"
-    canonical_headers = (
-        f"host:{host}\n"
-        f"x-amz-content-sha256:{EMPTY_SHA256}\n"
-        f"x-amz-date:{amz_date}\n"
-    )
-    signed_headers = "host;x-amz-content-sha256;x-amz-date"
+    clean_key = key.lstrip("/")
+    canonical_uri = f"/{bucket}/{clean_key}" if clean_key else f"/{bucket}"
+
+    header_items = {
+        "host": host,
+        "x-amz-content-sha256": payload_hash,
+        "x-amz-date": amz_date,
+    }
+    if content_type:
+        header_items["content-type"] = content_type
+
+    sorted_keys = sorted(header_items)
+    canonical_headers = "".join(f"{k}:{header_items[k]}\n" for k in sorted_keys)
+    signed_headers = ";".join(sorted_keys)
     canonical_request = "\n".join([
-        "GET",
+        method.upper(),
         canonical_uri,
-        canonical_query,
+        query,
         canonical_headers,
         signed_headers,
-        EMPTY_SHA256,
+        payload_hash,
     ])
 
     credential_scope = f"{date_stamp}/auto/s3/aws4_request"
@@ -74,14 +91,29 @@ def sign_r2_get(endpoint: str, bucket: str, access_key: str, secret_key: str, no
         f"AWS4-HMAC-SHA256 Credential={access_key}/{credential_scope}, "
         f"SignedHeaders={signed_headers}, Signature={signature}"
     )
-    url = f"{endpoint.rstrip('/')}/{bucket}?{canonical_query}"
+    url = f"{endpoint.rstrip('/')}{canonical_uri}" + (f"?{query}" if query else "")
     headers = {
         "Host": host,
-        "x-amz-content-sha256": EMPTY_SHA256,
+        "x-amz-content-sha256": payload_hash,
         "x-amz-date": amz_date,
         "Authorization": authorization,
     }
+    if content_type:
+        headers["Content-Type"] = content_type
     return url, headers
+
+
+def sign_r2_get(endpoint: str, bucket: str, access_key: str, secret_key: str, now: datetime.datetime | None = None):
+    """Build URL and AWS SigV4 headers for a Cloudflare R2 ListObjectsV2 GET request."""
+    return sign_r2_request(
+        method="GET",
+        endpoint=endpoint,
+        bucket=bucket,
+        query="list-type=2&max-keys=1",
+        access_key=access_key,
+        secret_key=secret_key,
+        now=now,
+    )
 
 
 def validate_env(env_map=None) -> list[str]:

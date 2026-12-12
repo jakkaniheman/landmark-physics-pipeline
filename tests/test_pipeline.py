@@ -246,6 +246,38 @@ def test_render_job_blender5_and_modular_bake(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match="Material 'MAT_MISSING' not found"):
         rj.configure_physics(domain, "MAT_MISSING", 64, 1, 10, cache_dir=cache_dir)
 
+    # Guard against Blender 5.3.1 toggle-on-set quirk for particle booleans
+    class _ToggleFluidDomain:
+        def __init__(self):
+            self._flags = {
+                "use_foam_particles": False,
+                "use_spray_particles": False,
+                "use_bubble_particles": False,
+            }
+
+        def __getattr__(self, name):
+            if name in self._flags:
+                return self._flags[name]
+            raise AttributeError(name)
+
+        def __setattr__(self, name, value):
+            if name == "_flags":
+                super().__setattr__(name, value)
+            elif name in self._flags:
+                self._flags[name] = not self._flags[name]  # Blender C toggle quirk
+            else:
+                super().__setattr__(name, value)
+
+    toggle_ds = _ToggleFluidDomain()
+    rj._set_fluid_bool(toggle_ds, "use_foam_particles", False)
+    assert toggle_ds.use_foam_particles is False
+    rj._set_fluid_bool(toggle_ds, "use_foam_particles", True)
+    assert toggle_ds.use_foam_particles is True
+    rj._set_fluid_bool(toggle_ds, "use_foam_particles", True)
+    assert toggle_ds.use_foam_particles is True
+    rj._set_fluid_bool(toggle_ds, "use_foam_particles", False)
+    assert toggle_ds.use_foam_particles is False
+
     # HDRI setup avoids deprecated world.use_nodes when node_tree exists on Blender 5.x
     hdri = tmp_path / "test.exr"
     hdri.write_text("exr", encoding="utf-8")
@@ -388,3 +420,32 @@ def test_verify_phase2_env_and_r2_signing():
     with patch("scripts.verify_phase2.requests.get", side_effect=[r_pods, r_reg_ok]):
         errs = vp2.check_runpod(valid_env)
         assert len(errs) == 1 and "reg_123" in errs[0]
+
+
+def test_r2_upload_dry_run_and_gate1_enforcement(monkeypatch, tmp_path):
+    from scripts import r2_upload
+
+    monkeypatch.setattr(r2_upload, "REPO_ROOT", tmp_path)
+    for sub in ("assets/landmarks", "assets/templates", "assets/hdris", "assets/audio_cc0", "licenses"):
+        (tmp_path / sub).mkdir(parents=True)
+    (tmp_path / "assets" / "templates" / "master_fluid_v1.blend").write_bytes(b"BLENDER")
+    (tmp_path / "licenses" / "asset_audit_log.csv").write_text(
+        "filename,asset_type,source_platform,source_url,license,author,date_added\n",
+        encoding="utf-8",
+    )
+
+    for k, v in {
+        "GITHUB_USERNAME": "myuser",
+        "RUNPOD_API_KEY": "rpa_123",
+        "RUNPOD_REGISTRY_AUTH_ID": "reg_123",
+        "R2_ACCESS_KEY_ID": "ak_123",
+        "R2_SECRET_ACCESS_KEY": "sk_123",
+        "R2_ENDPOINT": "https://abc123.r2.cloudflarestorage.com",
+    }.items():
+        monkeypatch.setenv(k, v)
+
+    assert r2_upload.main(["--dry-run"]) == 0
+
+    # Blacklisted landmark aborts upload via Gate 1
+    (tmp_path / "assets" / "landmarks" / "louvre_pyramid.blend").write_bytes(b"BAD")
+    assert r2_upload.main(["--dry-run"]) == 1
