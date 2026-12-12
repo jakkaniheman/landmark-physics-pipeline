@@ -1,0 +1,33 @@
+# Secrets & local environment config (never commit)
+.env
+.env.*
+!.env.example
+
+# Heavy binary assets stored in Cloudflare R2
+assets/landmarks/*
+assets/hdris/*
+assets/templates/*
+assets/audio_cc0/*
+!assets/**/.gitkeep
+
+# Local Blender backups, renders, and caches
+*.blend
+*.blend1
+*.blend2
+*.exr
+*.hdr
+*.mp4
+*.mov
+*.wav
+*.mp3
+*.png
+*.jpg
+cache_fluid/
+out/
+
+# Python / testing artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
